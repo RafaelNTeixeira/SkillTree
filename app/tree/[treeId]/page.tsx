@@ -1,7 +1,8 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { SkillTreeFlow } from '@/components/skill-tree/skill-tree-flow';
-import { Dumbbell, Wind, BookOpen, Sparkles, MessageCircle, ShieldPlus } from 'lucide-react';
+import { signOutAction } from '@/app/actions/sign-out';
+import { Dumbbell, Wind, BookOpen, Sparkles, MessageCircle, ShieldPlus, LogOut } from 'lucide-react';
 
 interface TreePageProps {
   params: Promise<{ treeId: string }>;
@@ -56,7 +57,7 @@ export default async function TreePage({ params }: TreePageProps) {
             <p className="text-sm text-slate-400">{tree.description}</p>
           )}
         </div>
-        <div className="flex gap-4">
+        <div className="flex items-center gap-4">
           {statEntries.map(({ label, icon: Icon, value }) => (
             <div
               key={label}
@@ -67,6 +68,15 @@ export default async function TreePage({ params }: TreePageProps) {
               <span className="text-xs font-semibold tabular-nums">{value}</span>
             </div>
           ))}
+          <form action={signOutAction}>
+            <button
+              type="submit"
+              className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-400 transition-colors hover:border-red-500/40 hover:text-red-400"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign out
+            </button>
+          </form>
         </div>
       </header>
 
