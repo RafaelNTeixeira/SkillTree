@@ -111,9 +111,37 @@ create index if not exists idx_skill_trees_user on public.skill_trees(user_id);
 -- -------------------------------------------------------------------------
 -- 5. Trigger: award XP to user_stats when a node is completed
 -- -------------------------------------------------------------------------
--- Fires whenever user_progress.status transitions INTO 'Completed'.
--- Adds the node's xp_reward to the matching stat column, then unlocks any
--- direct dependents whose *other* prerequisites are already satisfied.
+-- Split into two triggers on purpose:
+--   - A BEFORE UPDATE trigger only stamps `completed_at` — only BEFORE
+--     triggers can mutate NEW, so this has to run first.
+--   - An AFTER UPDATE trigger awards XP and unlocks dependents. This MUST
+--     be AFTER: it checks whether a dependent's prerequisites are all
+--     Completed by querying `user_progress`, and a BEFORE trigger would see
+--     the row currently being updated still in its OLD state (the write
+--     hasn't landed yet), silently breaking single-prerequisite unlocks.
+
+create or replace function public.stamp_node_completed_at()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.status = 'Completed'
+     and (old.status is distinct from 'Completed')
+     and new.completed_at is null then
+    new.completed_at := now();
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_stamp_node_completed_at on public.user_progress;
+
+create trigger trg_stamp_node_completed_at
+before update on public.user_progress
+for each row
+execute function public.stamp_node_completed_at();
 
 create or replace function public.handle_node_completion()
 returns trigger
@@ -134,11 +162,6 @@ begin
     from public.nodes
     where id = new.node_id;
 
-    -- Stamp completion time if not already set.
-    if new.completed_at is null then
-      new.completed_at := now();
-    end if;
-
     -- Add XP to the correct stat column based on the node's stat_category.
     insert into public.user_stats (user_id)
     values (new.user_id)
@@ -156,6 +179,8 @@ begin
     where user_id = new.user_id;
 
     -- Unlock any dependent nodes whose prerequisites are now fully met.
+    -- Running AFTER guarantees this node's own row already reads back as
+    -- 'Completed', so single-prerequisite chains unlock correctly.
     for v_dependent in
       select distinct e.target_node_id
       from public.edges e
@@ -188,7 +213,7 @@ $$;
 drop trigger if exists trg_handle_node_completion on public.user_progress;
 
 create trigger trg_handle_node_completion
-before update on public.user_progress
+after update on public.user_progress
 for each row
 execute function public.handle_node_completion();
 
@@ -199,41 +224,56 @@ language plpgsql
 security definer
 set search_path = public
 as $$
-begin
-  if new.status = 'Completed' then
-    -- Reuse the same logic by simulating an update from a non-completed state.
-    perform public.handle_node_completion_from_insert(new.user_id, new.node_id);
-  end if;
-  return new;
-end;
-$$;
-
--- Small helper so INSERT and UPDATE paths share the same XP logic without duplication.
-create or replace function public.handle_node_completion_from_insert(p_user_id uuid, p_node_id uuid)
-returns void
-language plpgsql
-security definer
-set search_path = public
-as $$
 declare
   v_xp_reward     integer;
   v_stat_category stat_type;
+  v_dependent     record;
+  v_all_done      boolean;
 begin
-  select xp_reward, stat_category into v_xp_reward, v_stat_category
-  from public.nodes where id = p_node_id;
+  if new.status = 'Completed' then
+    select xp_reward, stat_category into v_xp_reward, v_stat_category
+    from public.nodes where id = new.node_id;
 
-  insert into public.user_stats (user_id) values (p_user_id) on conflict (user_id) do nothing;
+    insert into public.user_stats (user_id) values (new.user_id) on conflict (user_id) do nothing;
 
-  update public.user_stats
-  set
-    total_str  = total_str  + case when v_stat_category = 'STR' then v_xp_reward else 0 end,
-    total_agi  = total_agi  + case when v_stat_category = 'AGI' then v_xp_reward else 0 end,
-    total_int  = total_int  + case when v_stat_category = 'INT' then v_xp_reward else 0 end,
-    total_wis  = total_wis  + case when v_stat_category = 'WIS' then v_xp_reward else 0 end,
-    total_cha  = total_cha  + case when v_stat_category = 'CHA' then v_xp_reward else 0 end,
-    total_end  = total_end  + case when v_stat_category = 'END' then v_xp_reward else 0 end,
-    updated_at = now()
-  where user_id = p_user_id;
+    update public.user_stats
+    set
+      total_str  = total_str  + case when v_stat_category = 'STR' then v_xp_reward else 0 end,
+      total_agi  = total_agi  + case when v_stat_category = 'AGI' then v_xp_reward else 0 end,
+      total_int  = total_int  + case when v_stat_category = 'INT' then v_xp_reward else 0 end,
+      total_wis  = total_wis  + case when v_stat_category = 'WIS' then v_xp_reward else 0 end,
+      total_cha  = total_cha  + case when v_stat_category = 'CHA' then v_xp_reward else 0 end,
+      total_end  = total_end  + case when v_stat_category = 'END' then v_xp_reward else 0 end,
+      updated_at = now()
+    where user_id = new.user_id;
+
+    -- Unlock dependents here too, so a node inserted directly as 'Completed'
+    -- behaves the same as one completed via UPDATE.
+    for v_dependent in
+      select distinct e.target_node_id
+      from public.edges e
+      where e.source_node_id = new.node_id
+    loop
+      select not exists (
+        select 1
+        from public.edges e2
+        left join public.user_progress up2
+          on up2.node_id = e2.source_node_id and up2.user_id = new.user_id
+        where e2.target_node_id = v_dependent.target_node_id
+          and coalesce(up2.status, 'Locked') <> 'Completed'
+      ) into v_all_done;
+
+      if v_all_done then
+        insert into public.user_progress (user_id, node_id, status)
+        values (new.user_id, v_dependent.target_node_id, 'Available')
+        on conflict (user_id, node_id)
+          do update set status = 'Available'
+          where public.user_progress.status = 'Locked';
+      end if;
+    end loop;
+  end if;
+
+  return new;
 end;
 $$;
 
