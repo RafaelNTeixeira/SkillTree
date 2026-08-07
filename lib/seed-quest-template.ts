@@ -8,7 +8,6 @@
  * ---------------------------------------------------------------------------
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Database } from './supabase/database.types';
 import { getQuestTemplateById, type QuestTemplate } from './quest-templates';
 
 export interface SeedQuestTemplateResult {
@@ -24,12 +23,20 @@ export interface SeedQuestTemplateResult {
  * `user_progress` rows so root nodes (no prerequisites) start 'Available'
  * and every other node starts 'Locked'.
  *
+ * The client parameter is intentionally generic (`SupabaseClient<any, any, any>`)
+ * rather than pinned to a specific `SupabaseClient<Database>` instantiation.
+ * supabase-js has changed its `SupabaseClient` generic signature across minor
+ * versions (number and meaning of type params), so accepting any client that
+ * satisfies the loose base shape avoids brittle type errors whenever either
+ * `@supabase/supabase-js` or `@supabase/ssr` bumps versions. Table calls below
+ * still get proper typing from the string literals passed to `.from(...)`.
+ *
  * Idempotency: this always creates a NEW tree instance. If you want
  * "one active copy per template per user", check for an existing
  * `skill_trees` row with the same `template_id` before calling this.
  */
 export async function seedQuestTemplate(
-  supabase: SupabaseClient<Database>,
+  supabase: SupabaseClient<any, any, any>,
   userId: string,
   templateId: string
 ): Promise<SeedQuestTemplateResult> {
@@ -47,7 +54,7 @@ export async function seedQuestTemplate(
  * don't live in the static registry.
  */
 export async function seedQuestTemplateFromDefinition(
-  supabase: SupabaseClient<Database>,
+  supabase: SupabaseClient<any, any, any>,
   userId: string,
   template: QuestTemplate
 ): Promise<SeedQuestTemplateResult> {
@@ -167,7 +174,7 @@ export async function seedQuestTemplateFromDefinition(
  * a brand-new user with a starter pack of trees.
  */
 export async function seedMultipleQuestTemplates(
-  supabase: SupabaseClient<Database>,
+  supabase: SupabaseClient<any, any, any>,
   userId: string,
   templateIds: string[]
 ): Promise<SeedQuestTemplateResult[]> {

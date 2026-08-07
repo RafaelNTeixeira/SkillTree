@@ -45,6 +45,8 @@ export interface QuestNodeData {
   isBossNode: boolean;
   status: NodeStatus;
   onComplete?: (nodeId: string) => void;
+  // xyflow's Node<T> generic requires T to extend Record<string, unknown>.
+  [key: string]: unknown;
 }
 
 /**
@@ -54,7 +56,13 @@ export interface QuestNodeData {
  *  - Completed:  solid filled accent, checkmark badge, subdued glow.
  *  - Boss nodes: larger, crown badge, gold accent regardless of stat color.
  */
-function QuestNodeComponent({ id, data }: NodeProps & { data: QuestNodeData }) {
+function QuestNodeComponent({ id, data: rawData }: NodeProps) {
+  // NodeTypes requires components to accept the general NodeProps shape
+  // (data: Record<string, unknown>) rather than our specific QuestNodeData —
+  // requiring the narrower type directly causes a TS variance error when
+  // this component is placed in the `nodeTypes` map. Narrow it here instead.
+  const data = rawData as unknown as QuestNodeData;
+
   const StatIcon = STAT_ICON[data.statCategory];
   const isLocked = data.status === 'Locked';
   const isCompleted = data.status === 'Completed';
