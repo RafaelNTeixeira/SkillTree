@@ -121,18 +121,36 @@ export function SkillTreeFlow({ treeId, userId }: SkillTreeFlowProps) {
   // trigger takes care of awarding XP to user_stats and unlocking any
   // dependents whose other prerequisites are already done — we just
   // reload afterward to reflect the new state.
+  //
+  // Important: PostgREST returns success even if a filter + RLS policy
+  // matched zero rows — an .update() with no matching row is NOT reported
+  // as an error by default. Requesting the row back via .select() lets us
+  // tell "actually updated" apart from "silently did nothing", which is
+  // exactly the failure mode that looks like "progress isn't saving".
   const handleCompleteNode = useCallback(
     async (nodeId: string) => {
-      const { error: updateError } = await supabase
+      const { data: updatedRows, error: updateError } = await supabase
         .from('user_progress')
         .update({ status: 'Completed' })
         .eq('user_id', userId)
-        .eq('node_id', nodeId);
+        .eq('node_id', nodeId)
+        .select('*');
 
       if (updateError) {
         setError(updateError.message);
         return;
       }
+
+      if (!updatedRows || updatedRows.length === 0) {
+        setError(
+          'The update did not apply to any row. This usually means the ' +
+            'user_progress row for this node/user does not exist yet, or a ' +
+            'Row Level Security policy blocked it. Check that this node was ' +
+            'seeded for your account and that you are signed in as the same user.'
+        );
+        return;
+      }
+
       await loadTree();
     },
     [supabase, userId, loadTree]

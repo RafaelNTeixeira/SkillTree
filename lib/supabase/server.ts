@@ -13,6 +13,14 @@ export async function createClient() {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      // Next.js patches the global `fetch` and caches calls made during
+      // server-side rendering by default. supabase-js uses `fetch`
+      // internally, so without this override, a Server Component can serve
+      // a stale snapshot from before a just-completed write — this is what
+      // caused "progress isn't saving" even though the write succeeded.
+      global: {
+        fetch: (url, options) => fetch(url, { ...options, cache: 'no-store' }),
+      },
       cookies: {
         getAll() {
           return cookieStore.getAll();

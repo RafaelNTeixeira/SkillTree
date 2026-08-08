@@ -3,6 +3,11 @@ import { createClient } from '@/lib/supabase/server';
 import { SkillTreeFlow } from '@/components/skill-tree/skill-tree-flow';
 import { signOutAction } from '@/app/actions/sign-out';
 import { Dumbbell, Wind, BookOpen, Sparkles, MessageCircle, ShieldPlus, LogOut } from 'lucide-react';
+import { AppNav } from '@/components/nav/app-nav';
+
+// Always re-fetch on navigation — this page shows live quest progress and
+// must never serve a cached snapshot from before the latest completion.
+export const dynamic = 'force-dynamic';
 
 interface TreePageProps {
   params: Promise<{ treeId: string }>;
@@ -50,6 +55,7 @@ export default async function TreePage({ params }: TreePageProps) {
 
   return (
     <div className="flex h-screen flex-col bg-slate-950 text-slate-100">
+      <AppNav />
       <header className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
         <div>
           <h1 className="text-lg font-bold">{tree.title}</h1>

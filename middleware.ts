@@ -34,7 +34,8 @@ export async function middleware(request: NextRequest) {
 
   const isProtectedRoute =
     request.nextUrl.pathname.startsWith('/tree') ||
-    request.nextUrl.pathname.startsWith('/quests');
+    request.nextUrl.pathname.startsWith('/quests') ||
+    request.nextUrl.pathname.startsWith('/stats');
 
   if (isProtectedRoute && !data?.user) {
     const loginUrl = new URL('/login', request.url);

@@ -2,6 +2,12 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { listQuestTemplateSummaries } from '@/lib/quest-templates';
 import { StartQuestButton } from '@/components/skill-tree/start-quest-button';
+import { AppNav } from '@/components/nav/app-nav';
+
+// This page lists templates (static) but the "already started?" state around
+// it depends on live per-user data elsewhere in the app — keep it dynamic so
+// it's never served from a stale cached render.
+export const dynamic = 'force-dynamic';
 
 // Demonstrates the "Easy Quest Expansion" promise end-to-end: every entry
 // here comes straight from QUEST_TEMPLATES — add a template to that file and
@@ -26,7 +32,9 @@ export default async function QuestsGalleryPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 px-6 py-10 text-slate-100">
+    <div className="min-h-screen bg-slate-950 text-slate-100">
+      <AppNav />
+      <div className="px-6 py-10">
       <div className="mx-auto max-w-5xl">
         <h1 className="text-2xl font-bold">Choose Your Next Campaign</h1>
         <p className="mt-1 text-sm text-slate-400">
@@ -50,6 +58,7 @@ export default async function QuestsGalleryPage() {
             </div>
           ))}
         </div>
+      </div>
       </div>
     </div>
   );
