@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ReactFlow,
   Background,
@@ -117,41 +117,56 @@ export function SkillTreeFlow({ treeId, userId }: SkillTreeFlowProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [supabase, treeId]);
 
+  const isCompletingRef = useRef(false);
+
   // Marks a node Completed for this user. The `handle_node_completion`
   // trigger takes care of awarding XP to user_stats and unlocking any
   // dependents whose other prerequisites are already done — we just
   // reload afterward to reflect the new state.
   //
-  // Important: PostgREST returns success even if a filter + RLS policy
-  // matched zero rows — an .update() with no matching row is NOT reported
-  // as an error by default. Requesting the row back via .select() lets us
-  // tell "actually updated" apart from "silently did nothing", which is
-  // exactly the failure mode that looks like "progress isn't saving".
+  // Two layers of defense against re-completing a node that's already
+  // Completed (or skip-completing one that's still Locked):
+  //   1. `isCompletingRef` blocks a second click from firing while the
+  //      first one is still in flight (closes the gap between "click" and
+  //      "local state re-renders as Completed").
+  //   2. The `trg_guard_node_completion_transition` DB trigger (see
+  //      sql/003_guard_completion_transition.sql) rejects the write outright
+  //      unless the row's current status is 'Available' — this is the real
+  //      guarantee, since it holds regardless of any UI state bug.
   const handleCompleteNode = useCallback(
     async (nodeId: string) => {
-      const { data: updatedRows, error: updateError } = await supabase
-        .from('user_progress')
-        .update({ status: 'Completed' })
-        .eq('user_id', userId)
-        .eq('node_id', nodeId)
-        .select('*');
+      if (isCompletingRef.current) return;
+      isCompletingRef.current = true;
 
-      if (updateError) {
-        setError(updateError.message);
-        return;
+      try {
+        const { data: updatedRows, error: updateError } = await supabase
+          .from('user_progress')
+          .update({ status: 'Completed' })
+          .eq('user_id', userId)
+          .eq('node_id', nodeId)
+          .select('*');
+
+        if (updateError) {
+          // The guard trigger raises a friendly message already ("Cannot
+          // complete this quest: it is currently ...") — surface it as-is.
+          setError(updateError.message);
+          return;
+        }
+
+        if (!updatedRows || updatedRows.length === 0) {
+          setError(
+            'The update did not apply to any row. This usually means the ' +
+              'user_progress row for this node/user does not exist yet, or a ' +
+              'Row Level Security policy blocked it. Check that this node was ' +
+              'seeded for your account and that you are signed in as the same user.'
+          );
+          return;
+        }
+
+        await loadTree();
+      } finally {
+        isCompletingRef.current = false;
       }
-
-      if (!updatedRows || updatedRows.length === 0) {
-        setError(
-          'The update did not apply to any row. This usually means the ' +
-            'user_progress row for this node/user does not exist yet, or a ' +
-            'Row Level Security policy blocked it. Check that this node was ' +
-            'seeded for your account and that you are signed in as the same user.'
-        );
-        return;
-      }
-
-      await loadTree();
     },
     [supabase, userId, loadTree]
   );

@@ -75,7 +75,7 @@ function QuestNodeComponent({ id, data: rawData }: NodeProps) {
         'w-56',
         data.isBossNode && 'w-64 rounded-2xl border-[3px]',
         isLocked &&
-          'border-slate-700 bg-slate-900/60 text-slate-500 opacity-60 grayscale',
+          'pointer-events-none border-slate-700 bg-slate-900/60 text-slate-500 opacity-60 grayscale',
         isAvailable &&
           !data.isBossNode &&
           'border-amber-400 bg-slate-800 text-slate-100 shadow-amber-400/30 ring-2 ring-amber-400/40 hover:scale-[1.03] hover:shadow-amber-400/50 cursor-pointer',
@@ -84,10 +84,10 @@ function QuestNodeComponent({ id, data: rawData }: NodeProps) {
           'border-yellow-400 bg-gradient-to-br from-purple-950 to-slate-900 text-yellow-100 shadow-yellow-400/40 ring-2 ring-yellow-400/50 hover:scale-[1.03] cursor-pointer',
         isCompleted &&
           !data.isBossNode &&
-          'border-emerald-500 bg-emerald-950/60 text-emerald-100 shadow-emerald-500/20',
+          'pointer-events-none border-emerald-500 bg-emerald-950/60 text-emerald-100 shadow-emerald-500/20',
         isCompleted &&
           data.isBossNode &&
-          'border-emerald-400 bg-gradient-to-br from-emerald-950 to-slate-900 text-emerald-100 shadow-emerald-400/30'
+          'pointer-events-none border-emerald-400 bg-gradient-to-br from-emerald-950 to-slate-900 text-emerald-100 shadow-emerald-400/30'
       )}
       onClick={() => {
         if (isAvailable && data.onComplete) data.onComplete(id);
